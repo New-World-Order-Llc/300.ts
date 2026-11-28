@@ -1,23 +1,36 @@
-import { createCase, CaseInput, Program300Result } from "./300";
+import { createCase } from "./300";
+import type { CaseInput, Program300Result } from "./300";
+
+const REQUIRED_STRING_FIELDS = [
+  "caseId",
+  "citizenId",
+  "submittedAt",
+  "category",
+] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertCaseInputShape(input: unknown): asserts input is CaseInput {
+  if (!isPlainRecord(input)) {
+    throw new TypeError("Program 300 input must be a non-null, non-array object");
+  }
+
+  for (const key of REQUIRED_STRING_FIELDS) {
+    if (typeof input[key] !== "string") {
+      throw new TypeError(`Program 300 input field "${key}" must be a string`);
+    }
+  }
+
+  if (!isPlainRecord(input["payload"])) {
+    throw new TypeError(
+      'Program 300 input field "payload" must be a non-null, non-array object',
+    );
+  }
+}
 
 export function runProgram300(input: CaseInput): Program300Result {
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new TypeError("input must be a non-null, non-array object");
-  }
-
-  const { caseId, citizenId, submittedAt, category, payload } = input as CaseInput;
-
-  if (typeof caseId !== "string") throw new TypeError("caseId must be a string");
-  if (typeof citizenId !== "string") throw new TypeError("citizenId must be a string");
-  if (typeof submittedAt !== "string") throw new TypeError("submittedAt must be a string");
-  if (typeof category !== "string") throw new TypeError("category must be a string");
-  if (
-    payload === null ||
-    typeof payload !== "object" ||
-    Array.isArray(payload)
-  ) {
-    throw new TypeError("payload must be a non-null, non-array object");
-  }
-
+  assertCaseInputShape(input);
   return createCase(input);
 }

@@ -1,25 +1,26 @@
-export function resolveMunicipalTarget(
-  record: { category: string; citizenId: string }
-): string {
-  let base: string;
-  switch (record.category) {
+function baseTarget(category: string): string {
+  switch (category) {
     case "DISABILITY":
-      base = "MUNICIPAL-DISABILITY-OFFICE";
-      break;
+      return "MUNICIPAL-DISABILITY-OFFICE";
     case "HOUSING":
-      base = "MUNICIPAL-HOUSING-AUTHORITY";
-      break;
+      return "MUNICIPAL-HOUSING-AUTHORITY";
     case "HEALTH":
-      base = "MUNICIPAL-HEALTH-DEPARTMENT";
-      break;
+      return "MUNICIPAL-HEALTH-DEPARTMENT";
     default:
-      base = "MUNICIPAL-GENERAL-SERVICES";
+      return "MUNICIPAL-GENERAL-SERVICES";
   }
+}
 
-  const lastChar = record.citizenId.slice(-1);
-  if (!/^[0-9]$/.test(lastChar)) return base;
+// Returns "" when citizenId does not end with an ASCII digit (no zone refinement).
+function zoneSuffix(citizenId: string): string {
+  const last = citizenId.slice(-1);
+  if (!/^[0-9]$/.test(last)) return "";
+  return Number(last) % 2 === 0 ? "-ZONE-A" : "-ZONE-B";
+}
 
-  const digit = Number(lastChar);
-  const zone = digit % 2 === 0 ? "ZONE-A" : "ZONE-B";
-  return `${base}-${zone}`;
+export function resolveMunicipalTarget(record: {
+  category: string;
+  citizenId: string;
+}): string {
+  return baseTarget(record.category) + zoneSuffix(record.citizenId);
 }

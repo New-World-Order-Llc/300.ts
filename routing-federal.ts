@@ -1,24 +1,19 @@
-export function resolveFederalTarget(
-  record: { category: string; citizenId: string }
-): string {
-  let base: string;
-  switch (record.category) {
+function baseTarget(category: string): string {
+  switch (category) {
     case "DISABILITY":
-      base = "FEDERAL-SOCIAL-SECURITY-ADMIN";
-      break;
+      return "FEDERAL-DISABILITY-ADMINISTRATION";
     case "HOUSING":
-      base = "FEDERAL-HUD";
-      break;
+      return "FEDERAL-HOUSING-AGENCY";
     case "HEALTH":
-      base = "FEDERAL-HHS";
-      break;
+      return "FEDERAL-HEALTH-AGENCY";
     default:
-      base = "FEDERAL-GENERAL-SERVICES";
+      return "FEDERAL-GENERAL-SERVICES";
   }
+}
 
-  const scope = record.citizenId.startsWith("US-")
-    ? "DOMESTIC"
-    : "INTERNATIONAL";
-
-  return `${base}-${scope}`;
+export function resolveFederalTarget(record: {
+  category: string;
+  citizenId: string;
+}): string {
+  return baseTarget(record.category);
 }

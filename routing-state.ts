@@ -1,24 +1,22 @@
-export function resolveStateTarget(
-  record: { category: string; citizenId: string }
-): string {
-  let base: string;
-  switch (record.category) {
+function baseTarget(category: string): string {
+  switch (category) {
     case "DISABILITY":
-      base = "STATE-DISABILITY-AGENCY";
-      break;
+      return "STATE-DISABILITY-AGENCY";
     case "HOUSING":
-      base = "STATE-HOUSING-DEPARTMENT";
-      break;
+      return "STATE-HOUSING-DEPARTMENT";
     case "HEALTH":
-      base = "STATE-HEALTH-AGENCY";
-      break;
+      return "STATE-HEALTH-AGENCY";
     default:
-      base = "STATE-GENERAL-SERVICES";
+      return "STATE-GENERAL-SERVICES";
   }
+}
 
+export function resolveStateTarget(record: {
+  category: string;
+  citizenId: string;
+}): string {
   const suffix = record.citizenId.startsWith("IN-")
-    ? "INDIANA-PRIMARY"
-    : "OUT-OF-STATE";
-
-  return `${base}-${suffix}`;
+    ? "-INDIANA-PRIMARY"
+    : "-OUT-OF-STATE";
+  return baseTarget(record.category) + suffix;
 }

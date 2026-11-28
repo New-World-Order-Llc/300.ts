@@ -5,32 +5,52 @@ export const PROGRAM_METADATA = {
 } as const;
 
 type Category = "DISABILITY" | "HOUSING" | "HEALTH" | "GENERAL";
-type ProgramCode = "300-DISABILITY" | "300-HOUSING" | "300-HEALTH" | "300-GENERAL";
-type Status = "NEW" | "VALIDATED" | "REJECTED" | "ROUTED";
+type ProgramCode =
+  | "300-DISABILITY"
+  | "300-HOUSING"
+  | "300-HEALTH"
+  | "300-GENERAL";
 
 export interface CaseInput {
   caseId: string;
   citizenId: string;
-  submittedAt: string;
+  submittedAt: string; // ISO timestamp
   category: Category;
   payload: Record<string, unknown>;
-  programHint?: ProgramCode;
+  programHint?: string;
 }
 
-interface CaseRecord extends CaseInput {
-  status: Status;
-  resolvedProgram: ProgramCode;
-  validationErrors: string[];
-  routingTarget?: string;
-}
-
-type EventType = "CASE_CREATED" | "CASE_VALIDATED" | "CASE_REJECTED" | "CASE_ROUTED";
+type EventType =
+  | "CASE_CREATED"
+  | "CASE_VALIDATED"
+  | "CASE_REJECTED"
+  | "CASE_ROUTED";
 
 interface AuditEvent {
   type: EventType;
-  at: string;
+  timestamp: string;
   caseId: string;
   details: Record<string, unknown>;
+}
+
+type CaseStatus = "ROUTED" | "REJECTED";
+
+interface CaseRecord {
+  programFamily: string;
+  programId: string;
+  caseId: string;
+  citizenId: string;
+  submittedAt: string;
+  category: string;
+  payload: Record<string, unknown>;
+  programHint?: string;
+  valid: boolean;
+  errors: string[];
+  program: ProgramCode | null;
+  routingTarget: string | null;
+  stateTarget: string | null;
+  federalTarget: string | null;
+  status: CaseStatus;
 }
 
 export interface Program300Result {
@@ -38,101 +58,165 @@ export interface Program300Result {
   events: AuditEvent[];
 }
 
-function makeClock() {
-  let t = Date.parse("2000-01-01T00:00:00.000Z");
-  return () => new Date(t += 1).toISOString();
+const DEFAULT_ROUTING_TARGET = "MUNICIPAL-HUB-PRIMARY";
+
+const CATEGORY_TO_PROGRAM: Readonly<Record<Category, ProgramCode>> = {
+  DISABILITY: "300-DISABILITY",
+  HOUSING: "300-HOUSING",
+  HEALTH: "300-HEALTH",
+  GENERAL: "300-GENERAL",
+};
+
+const ISO_REGEX =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === "string" && v.trim().length > 0;
 }
 
-function classifyProgram(input: CaseInput): ProgramCode {
-  if (input.programHint) return input.programHint;
-  switch (input.category) {
-    case "DISABILITY": return "300-DISABILITY";
-    case "HOUSING": return "300-HOUSING";
-    case "HEALTH": return "300-HEALTH";
-    default: return "300-GENERAL";
-  }
+function isValidCategory(v: unknown): v is Category {
+  return (
+    typeof v === "string" &&
+    Object.prototype.hasOwnProperty.call(CATEGORY_TO_PROGRAM, v)
+  );
 }
 
-function inferRoutingTarget(): string {
-  return "MUNICIPAL-HUB-PRIMARY";
+function isValidIso(v: string): boolean {
+  return ISO_REGEX.test(v) && !Number.isNaN(Date.parse(v));
 }
 
-function isIsoTimestamp(value: string): boolean {
-  return !Number.isNaN(Date.parse(value));
-}
-
+/** Returns a deterministic, ordered list of validation errors. */
 function validateCase(input: CaseInput): string[] {
   const errors: string[] = [];
-  if (!input.caseId) errors.push("caseId must be non-empty");
-  if (!input.citizenId) errors.push("citizenId must be non-empty");
-  if (!input.submittedAt) errors.push("submittedAt must be non-empty");
-  else if (!isIsoTimestamp(input.submittedAt)) errors.push("submittedAt must be ISO timestamp");
-  if (!input.category) errors.push("category must be provided");
-  if (!input.payload || Object.keys(input.payload).length === 0) {
+  const i = (input ?? {}) as Partial<CaseInput>;
+
+  if (!isNonEmptyString(i.caseId)) errors.push("caseId must be a non-empty string");
+  if (!isNonEmptyString(i.citizenId)) errors.push("citizenId must be a non-empty string");
+
+  if (!isNonEmptyString(i.submittedAt)) {
+    errors.push("submittedAt must be a non-empty string");
+  } else if (!isValidIso(i.submittedAt)) {
+    errors.push("submittedAt must be a valid ISO timestamp");
+  }
+
+  if (!isNonEmptyString(i.category)) {
+    errors.push("category must be a non-empty string");
+  } else if (!isValidCategory(i.category)) {
+    errors.push("category must be one of DISABILITY, HOUSING, HEALTH, GENERAL");
+  }
+
+  const p = i.payload as unknown;
+  if (typeof p !== "object" || p === null || Array.isArray(p)) {
+    errors.push("payload must be an object");
+  } else if (Object.keys(p).length === 0) {
     errors.push("payload must contain at least one key");
   }
+
+  if (i.programHint !== undefined && typeof i.programHint !== "string") {
+    errors.push("programHint must be a string when provided");
+  }
+
   return errors;
 }
 
+/** Maps category to program code. Returns null for invalid categories. */
+function classifyProgram(category: unknown): ProgramCode | null {
+  return isValidCategory(category) ? CATEGORY_TO_PROGRAM[category] : null;
+}
+
+/** Deterministic routing target. */
+function inferRoutingTarget(
+  _program: ProgramCode,
+  route: { category: string; citizenId: string },
+): string {
+  if (route.citizenId.trim().length === 0) return DEFAULT_ROUTING_TARGET;
+  return resolveMunicipalTarget(route);
+}
+
+const CLOCK_EPOCH_MS = Date.UTC(2000, 0, 1);
+
+/** Deterministic clock: each call returns the next ISO timestamp (1 ms apart). */
+function createClock(): () => string {
+  let tick = 0;
+  return function nowIso(): string {
+    return new Date(CLOCK_EPOCH_MS + tick++).toISOString();
+  };
+}
+
+function event(
+  type: EventType,
+  timestamp: string,
+  caseId: string,
+  details: Record<string, unknown>,
+): AuditEvent {
+  return { type, timestamp, caseId, details };
+}
+
 export function createCase(input: CaseInput): Program300Result {
-  const nowIso = makeClock();
-  const events: AuditEvent[] = [];
+  const i = (input ?? {}) as Partial<CaseInput>;
+  const caseId = typeof i.caseId === "string" ? i.caseId : "";
+  const nowIso = createClock();
+
+  const errors = validateCase(input);
+  const valid = errors.length === 0;
+  const program = valid ? classifyProgram(i.category) : null;
+  const route = {
+    category: typeof i.category === "string" ? i.category : "",
+    citizenId: typeof i.citizenId === "string" ? i.citizenId : "",
+  };
+  const routingTarget = program ? inferRoutingTarget(program, route) : null;
+  const stateTarget = program ? resolveStateTarget(route) : null;
+  const federalTarget = program ? resolveFederalTarget(route) : null;
 
   const record: CaseRecord = {
-    ...input,
-    status: "NEW",
-    resolvedProgram: classifyProgram(input),
-    validationErrors: [],
-    routingTarget: undefined,
+    programFamily: PROGRAM_METADATA.programFamily,
+    programId: PROGRAM_METADATA.programId,
+    caseId,
+    citizenId: typeof i.citizenId === "string" ? i.citizenId : "",
+    submittedAt: typeof i.submittedAt === "string" ? i.submittedAt : "",
+    category: typeof i.category === "string" ? i.category : "",
+    payload:
+      typeof i.payload === "object" && i.payload !== null && !Array.isArray(i.payload)
+        ? JSON.parse(JSON.stringify(i.payload))
+        : {},
+    ...(typeof i.programHint === "string" ? { programHint: i.programHint } : {}),
+    valid,
+    errors,
+    program,
+    routingTarget,
+    stateTarget,
+    federalTarget,
+    status: valid ? "ROUTED" : "REJECTED",
   };
 
-  events.push({
-    type: "CASE_CREATED",
-    at: nowIso(),
-    caseId: input.caseId,
-    details: {
-      programFamily: PROGRAM_METADATA.programFamily,
-      programId: PROGRAM_METADATA.programId,
-      resolvedProgram: record.resolvedProgram,
-    },
-  });
+  const events: AuditEvent[] = [
+    event("CASE_CREATED", nowIso(), caseId, {
+      programFamily: record.programFamily,
+      programId: record.programId,
+      citizenId: record.citizenId,
+      category: record.category,
+    }),
+  ];
 
-  const validationErrors = validateCase(input);
-  record.validationErrors = validationErrors;
-
-  if (validationErrors.length > 0) {
-    record.status = "REJECTED";
-    events.push({
-      type: "CASE_REJECTED",
-      at: nowIso(),
-      caseId: input.caseId,
-      details: { errors: validationErrors },
-    });
-    return { record, events };
+  if (valid) {
+    events.push(
+      event("CASE_VALIDATED", nowIso(), caseId, { errorCount: 0 }),
+      event("CASE_ROUTED", nowIso(), caseId, {
+        ...(record.programHint !== undefined ? { programHint: record.programHint } : {}),
+        resolvedProgram: program,
+        routingTarget,
+        stateTarget,
+        federalTarget,
+      }),
+    );
+  } else {
+    events.push(
+      event("CASE_REJECTED", nowIso(), caseId, {
+        errorCount: errors.length,
+        errors,
+      }),
+    );
   }
-
-  record.status = "VALIDATED";
-  events.push({
-    type: "CASE_VALIDATED",
-    at: nowIso(),
-    caseId: input.caseId,
-    details: { resolvedProgram: record.resolvedProgram },
-  });
-
-  const routingTarget = inferRoutingTarget();
-  record.routingTarget = routingTarget;
-  record.status = "ROUTED";
-
-  events.push({
-    type: "CASE_ROUTED",
-    at: nowIso(),
-    caseId: input.caseId,
-    details: {
-      routingTarget,
-      resolvedProgram: record.resolvedProgram,
-      programHint: input.programHint ?? null,
-    },
-  });
 
   return { record, events };
 }
