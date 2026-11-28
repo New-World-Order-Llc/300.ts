@@ -1,15 +1,3 @@
-import { resolveMunicipalTarget } from "./routing-municipal";
-import { resolveStateTarget } from "./routing-state";
-import { resolveFederalTarget } from "./routing-federal";
-
-/**
- * Program 300 – Government Benefits Automation
- * Program Family: GOVERNMENT_300
- * New World Order DAO – Government Program Family
- *
- * Pure, deterministic, dependency-free, JSON-serializable.
- */
-
 export const PROGRAM_METADATA = {
   programFamily: "GOVERNMENT_300",
   programId: "300",

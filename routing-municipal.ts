@@ -11,10 +11,10 @@ function baseTarget(category: string): string {
   }
 }
 
-// Returns "" when citizenId does not end with a digit (no zone refinement).
+// Returns "" when citizenId does not end with an ASCII digit (no zone refinement).
 function zoneSuffix(citizenId: string): string {
-  const last = citizenId.charAt(citizenId.length - 1);
-  if (last < "0" || last > "9") return "";
+  const last = citizenId.slice(-1);
+  if (!/^[0-9]$/.test(last)) return "";
   return Number(last) % 2 === 0 ? "-ZONE-A" : "-ZONE-B";
 }
 
